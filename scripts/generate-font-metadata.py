@@ -206,6 +206,52 @@ def generate_regions_for_ypsili_contours(font, source_glyph, contours):
     return regions
 
 
+def generate_regions_for_agogi(font, source_glyph):
+    """
+    One region named "chi", and one for each contour above it. Lyrics may go
+    under the gorgons but not under the chi, so its name is part of the format.
+    """
+    contours = [
+        (contour, bbox)
+        for contour in source_glyph.foreground
+        if (bbox := contour_bbox(contour))
+    ]
+    # The chi is the only contour that reaches below the baseline.
+    contours.sort(key=lambda item: (item[1][1], item[1][0]))
+    below_baseline = [bbox for _, bbox in contours if bbox[1] < 0]
+
+    if len(contours) < 2 or len(below_baseline) != 1:
+        raise ValueError(f"Cannot locate the chi in {source_glyph.glyphname}")
+
+    gorgon_count = len(contours) - 1
+    regions = []
+
+    for index, (contour, _) in enumerate(contours):
+        if index == 0:
+            name = "chi"
+        else:
+            name = "gorgon" if gorgon_count == 1 else f"gorgon{index}"
+
+        temp_name = f"{source_glyph.glyphname}.agogiCollisionTemp{index}"
+        temp_glyph = create_temp_glyph_from_contours(
+            font,
+            source_glyph,
+            [contour],
+            temp_name,
+        )
+        regions.extend(
+            generate_collision_regions_for_glyph(
+                font,
+                temp_glyph,
+                slice_count=1,
+                name=name,
+            )
+        )
+        font.removeGlyph(temp_name)
+
+    return regions
+
+
 class SbmuflFont(object):
     valid_anchor_names = (
         "agogi",
@@ -915,6 +961,26 @@ class _SbmuflMetadata(object):
                 slice_count=3,
                 name=glyph,
                 output_svg_path=output_path,
+            )
+
+        for glyph in [
+            "agogiPoliArgi",
+            "agogiArgoteri",
+            "agogiArgi",
+            "agogiMetria",
+            "agogiMesi",
+            "agogiGorgi",
+            "agogiGorgoteri",
+            "agogiPoliGorgi",
+        ]:
+            regions = generate_regions_for_agogi(self.font.font, self.font[glyph])
+            all_regions[glyph] = regions
+
+            write_debug_svg(
+                self.font,
+                self.font[glyph],
+                regions,
+                output_path / f"{glyph}.svg",
             )
 
         return all_regions
